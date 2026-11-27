@@ -1165,6 +1165,22 @@ local attach_position_autocmds = function(state)
   })
 end
 
+---A tree in the current window is hidden rather than closed when another buffer replaces
+---it there, as when opening a file from it. Saves its position then, as close() does, so
+---the draw that shows it again restores it.
+---@param state neotree.State
+local save_position_when_hidden = function(state)
+  local augroup = vim.api.nvim_create_augroup("NeoTreePositionHidden", { clear = false })
+  vim.api.nvim_clear_autocmds({ group = augroup, buffer = state.bufnr })
+  autocmd("BufWinLeave", {
+    group = augroup,
+    buffer = state.bufnr,
+    callback = function()
+      M.position.save(state, true)
+    end,
+  })
+end
+
 local local_options_set = {}
 
 local neotree_winhl =
@@ -1358,6 +1374,15 @@ M.acquire_window = function(state)
     state.winid = winid
     assign_buffer(state)
     vim.api.nvim_win_set_buf(state.winid, state.bufnr)
+    save_position_when_hidden(state)
+    -- A reused buffer shows its old lines until the next draw replaces them. Neovim puts
+    -- back only the cursor, so scroll them as the draw will, rather than jump a tick later.
+    local position = state.position
+    if position.topline and position.lnum then
+      vim.api.nvim_win_call(winid, function()
+        vim.fn.winrestview({ topline = position.topline, lnum = position.lnum })
+      end)
+    end
   else
     local close_old_window = function(new_winid)
       if state.winid and new_winid ~= state.winid then
